@@ -1,0 +1,41 @@
+name: Build Gunplay AML ARM64
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install NDK
+        run: sdkmanager "ndk;27.3.13750724"
+
+      - name: Build ARM64 plugin
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          export PATH="$ANDROID_NDK_HOME:$PATH"
+          ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
+
+      - name: Package mod
+        run: |
+          mkdir -p package/mods package/configs
+          cp libs/arm64-v8a/libGunplay64.so package/mods/
+          cp configs/net.owendisifredicia.gunplay.ini package/configs/
+          cd package
+          zip -r ../Gunplay-AML-2.10-ARM64.zip .
+
+      - name: Upload build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gunplay-AML-2.10-ARM64
+          path: Gunplay-AML-2.10-ARM64.zip
