@@ -1,0 +1,157 @@
+name: Build EarShot Mobile Realistic Weapon Pack (Fast)
+
+on:
+  push:
+    branches: [earshot-soundpack]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install ffmpeg and zip if missing
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v zip >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg zip
+          fi
+
+      - name: Download only the selected CC0 WAV recordings
+        env:
+          ASSET_COMMIT: a19b7458a593598211c95ec46ef4eb4b6d1f94d7
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/earshot-source
+          fetch_sample() {
+            rel="$1"
+            name="${rel##*/}"
+            out="/tmp/earshot-source/$name"
+            if [ ! -s "$out" ]; then
+              encoded="${rel// /%20}"
+              curl -fL --retry 3 "https://raw.githubusercontent.com/petroulacl/fps-asset-kit/$ASSET_COMMIT/sfx/firearm_sfx/Prepared%20SFX%20Library/$encoded" -o "$out"
+            fi
+            test -s "$out"
+            printf '%s' "$out"
+          }
+          export -f fetch_sample
+          # Download once each unique source used by the pack.
+          for f in \
+            "1911/A_42P.wav" "1911/A_34P.wav" \
+            "Model 12/K_22P.wav" "Model 12/K_17P.wav" \
+            "CD/H_21P.wav" "CD/H_16P.wav" \
+            "Mossberg/N_30P.wav" "Mossberg/N_26P.wav" \
+            "Carl Gustav M45/G_31P.wav" "Carl Gustav M45/G_20P.wav" \
+            "AK-47/C_28P.wav" "AK-47/C_31P.wav" \
+            "AR-15/D_32P.wav" "AR-15/D_24P.wav" \
+            "Marlin 336/I_22P.wav" "Marlin 336/I_17P.wav" \
+            "Tikka/W_29P.wav" "Tikka/W_24P.wav"; do
+            fetch_sample "$f" >/dev/null
+          done
+
+      - name: Assemble spatialized EarShot Mobile sounds
+        env:
+          ASSET_COMMIT: a19b7458a593598211c95ec46ef4eb4b6d1f94d7
+        run: |
+          set -euo pipefail
+          SRC="/tmp/earshot-source"
+          OUT="$GITHUB_WORKSPACE/package/files/EarShot"
+          mkdir -p "$OUT"
+
+          source_file() {
+            printf '%s' "$SRC/${1##*/}"
+          }
+
+          make_weapon() {
+            folder="$1"
+            weapon="$2"
+            near="$3"
+            far="$4"
+            pitch="$5"
+            dest="$OUT/$folder"
+            mkdir -p "$dest"
+            ffmpeg -hide_banner -loglevel error -y -i "$(source_file "$near")" -map_metadata -1 -ac 1 -ar 44100 -c:a pcm_s16le "$dest/shoot.wav"
+            ffmpeg -hide_banner -loglevel error -y -i "$(source_file "$far")" -map_metadata -1 -ac 1 -ar 44100 -c:a pcm_s16le "$dest/distant.wav"
+            cat > "$dest/$weapon.earshot" <<EOF
+          shoot.maxDist = 250.0
+          shoot.refDist = 3.0
+          shoot.rolloffFactor = 1.0
+          shoot.airAbsorption = 1.2
+          shoot.pitch = $pitch
+          distant.maxDist = 1400.0
+          distant.refDist = 12.0
+          distant.rolloffFactor = 0.75
+          distant.airAbsorption = 2.0
+          EOF
+          }
+
+          make_weapon "Pistol" "pistol" "1911/A_42P.wav" "1911/A_34P.wav" "1.0"
+          make_weapon "Desert Eagle" "desert_eagle" "1911/A_42P.wav" "1911/A_34P.wav" "0.90"
+          make_weapon "Shotgun" "shotgun" "Model 12/K_22P.wav" "Model 12/K_17P.wav" "1.0"
+          make_weapon "Sawn-off" "sawnoff" "CD/H_21P.wav" "CD/H_16P.wav" "1.02"
+          make_weapon "SPAS-12" "spas12" "Mossberg/N_30P.wav" "Mossberg/N_26P.wav" "0.98"
+          make_weapon "Micro Uzi" "micro_uzi" "Carl Gustav M45/G_31P.wav" "Carl Gustav M45/G_20P.wav" "1.0"
+          make_weapon "MP5" "mp5" "Carl Gustav M45/G_31P.wav" "Carl Gustav M45/G_20P.wav" "0.98"
+          make_weapon "Tec-9" "tec9" "Carl Gustav M45/G_31P.wav" "Carl Gustav M45/G_20P.wav" "1.02"
+          make_weapon "AK-47" "ak47" "AK-47/C_28P.wav" "AK-47/C_31P.wav" "1.0"
+          make_weapon "M4" "m4" "AR-15/D_32P.wav" "AR-15/D_24P.wav" "1.0"
+          make_weapon "Country Rifle" "countryrifle" "Marlin 336/I_22P.wav" "Marlin 336/I_17P.wav" "0.98"
+          make_weapon "Sniper Rifle" "sniperrifle" "Tikka/W_29P.wav" "Tikka/W_24P.wav" "0.94"
+
+          test "$(find "$OUT" -type f -name shoot.wav | wc -l)" -eq 12
+          while IFS= read -r f; do
+            test -s "$f"
+            test -s "$(dirname "$f")/distant.wav"
+            compgen -G "$(dirname "$f")/*.earshot" >/dev/null
+          done < <(find "$OUT" -type f -name shoot.wav)
+
+      - name: Add install guide and license notice
+        run: |
+          cat > package/README-INSTALL.txt <<'EOF'
+          EARSHOT MOBILE - REALISTIC WEAPON SOUND PACK
+          Target: GTA SA Android 2.10 ARM64 + AML 2.10
+
+          INSTALL:
+          1. Keep the EarShot Mobile plugin and its existing earshot.ini.
+          2. Merge "files/EarShot" into:
+             Android_unprotected/data/com.rockstargames.gtasa/files/EarShot
+          3. Do not overwrite the EarShot plugin or earshot.ini.
+          4. Test the listed weapons in-game.
+
+          Contains 12 weapon mappings with near and distant gunshot samples.
+          Audio is mono, 44.1 kHz, 16-bit PCM for positional 3D playback.
+          Desert Eagle uses a 1911 recording as a documented proxy because
+          the source library has no Desert Eagle sample. Silenced pistol is
+          intentionally left vanilla because no suppressed sample is included.
+
+          Source recordings: fps-asset-kit, pinned commit:
+          a19b7458a593598211c95ec46ef4eb4b6d1f94d7
+          License: CC0 / public-domain equivalent as declared upstream.
+          EOF
+          cat > package/CC0-SOURCE.txt <<'EOF'
+          Source: https://github.com/petroulacl/fps-asset-kit
+          Commit: a19b7458a593598211c95ec46ef4eb4b6d1f94d7
+          Upstream README declares the included firearm sound library CC0.
+          Audio was converted to mono, 44.1 kHz, 16-bit PCM.
+          EOF
+
+      - name: Create and validate ZIP
+        run: |
+          cd package
+          zip -qr ../EarShot-Mobile-Realistic-Gun-Sounds.zip .
+          cd ..
+          unzip -t EarShot-Mobile-Realistic-Gun-Sounds.zip
+          ls -lh EarShot-Mobile-Realistic-Gun-Sounds.zip
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EarShot-Mobile-Realistic-Gun-Sounds
+          path: EarShot-Mobile-Realistic-Gun-Sounds.zip
+          if-no-files-found: error
+          retention-days: 30
