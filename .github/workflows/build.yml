@@ -14,16 +14,14 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Install Android NDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          yes | sdkmanager --licenses
-          sdkmanager --install "ndk;27.3.13750724"
+      - name: Set up Android NDK r27d
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27d
+          link-to-sdk: true
 
       - name: Build ARM64 plugin
         run: |
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
-          export PATH="$ANDROID_NDK_HOME:$PATH"
           ndk-build NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
 
       - name: Package mod
