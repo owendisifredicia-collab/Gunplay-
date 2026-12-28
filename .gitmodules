@@ -1,0 +1,6 @@
+[submodule "vendor/aml-psdk"]
+	path = vendor/aml-psdk
+	url = https://github.com/AndroidModLoader/aml-psdk.git
+[submodule "vendor/aml"]
+	path = vendor/aml
+	url = https://github.com/RusJJ/AndroidModLoader.git
